@@ -1,5 +1,7 @@
 import { durationNotation, midiToVexKey, splitIntoMeasures } from "./quantizer.js";
 
+const VF = window.Vex && window.Vex.Flow ? window.Vex.Flow : window.VexFlow;
+
 function makeRests(seconds, bpm) {
   const beatSeconds = 60 / bpm;
   const values = [4, 3, 2, 1.5, 1, 0.75, 2 / 3, 0.5, 1 / 3, 0.375, 0.25, 1 / 6, 0.125];
@@ -10,7 +12,7 @@ function makeRests(seconds, bpm) {
     if (!value) break;
     const notation = durationNotation(value * beatSeconds, bpm);
     rests.push({
-      tickable: new Vex.Flow.StaveNote({ keys: ["b/4"], duration: `${notation}r`, clef: "treble" }),
+      tickable: new VF.StaveNote({ keys: ["b/4"], duration: `${notation}r`, clef: "treble" }),
       seconds: value * beatSeconds
     });
     remaining -= value;
@@ -45,7 +47,7 @@ function createTrackVoice(notes, measureSeconds, bpm, numerator, denominator) {
       }
     }
     const duration = durationNotation(event.durationInMeasure, bpm);
-    const tickable = new Vex.Flow.StaveNote({
+    const tickable = new VF.StaveNote({
       keys: event.pitches.map(midiToVexKey),
       duration,
       clef: "treble",
@@ -64,8 +66,8 @@ function createTrackVoice(notes, measureSeconds, bpm, numerator, denominator) {
       restStart += rest.seconds;
     }
   }
-  if (!tickables.length) tickables.push(new Vex.Flow.StaveNote({ keys: ["b/4"], duration: "wr", clef: "treble" }));
-  const voice = new Vex.Flow.Voice({ num_beats: numerator, beat_value: denominator }).setStrict(false);
+  if (!tickables.length) tickables.push(new VF.StaveNote({ keys: ["b/4"], duration: "wr", clef: "treble" }));
+  const voice = new VF.Voice({ num_beats: numerator, beat_value: denominator }).setStrict(false);
   voice.addTickables(tickables);
   const tuplets = [];
   for (let index = 0; index + 2 < rhythmicItems.length; index++) {
@@ -99,7 +101,7 @@ function createTrackVoice(notes, measureSeconds, bpm, numerator, denominator) {
 }
 
 export function renderNotation(container, tracks, settings, selectedId, onSelect) {
-  if (!window.Vex || !Vex.Flow) throw new Error("VexFlow could not be loaded. Check your internet connection.");
+  if (!VF) throw new Error("VexFlow could not be loaded. Check your internet connection.");
   const { bpm, meter } = settings;
   const [numerator, denominator] = meter.split("/").map(Number);
   const measureSeconds = (60 / bpm) * numerator * (4 / denominator);
@@ -114,7 +116,7 @@ export function renderNotation(container, tracks, settings, selectedId, onSelect
   const width = Math.max(660, bars * barWidth + 32);
   const height = 172 + Math.max(0, Math.ceil(bars / 3) - 1) * 145;
   container.replaceChildren();
-  const renderer = new Vex.Flow.Renderer(container, Vex.Flow.Renderer.Backends.SVG);
+  const renderer = new VF.Renderer(container, VF.Renderer.Backends.SVG);
   renderer.resize(width, height);
   const context = renderer.getContext();
   context.setFont("Inter", 10, "400");
@@ -124,9 +126,9 @@ export function renderNotation(container, tracks, settings, selectedId, onSelect
     const column = barIndex % 3;
     const x = 14 + column * barWidth;
     const y = 28 + row * 145;
-    const stave = new Vex.Flow.Stave(x, y, barWidth - 13);
+    const stave = new VF.Stave(x, y, barWidth - 13);
     if (column === 0) stave.addClef("treble").addTimeSignature(meter);
-    if (barIndex > 0) stave.setBegBarType(Vex.Flow.Barline.type.SINGLE);
+    if (barIndex > 0) stave.setBegBarType(VF.Barline.type.SINGLE);
     stave.setContext(context).draw();
     context.save();
     context.setFont("Inter", 9, "400");
@@ -139,9 +141,9 @@ export function renderNotation(container, tracks, settings, selectedId, onSelect
       const built = createTrackVoice(measureNotes, measureSeconds, bpm, numerator, denominator);
       try {
         const tuplets = built.tuplets.map(notes =>
-          new Vex.Flow.Tuplet(notes, { num_notes: 3, notes_occupied: 2, bracketed: true, ratioed: true })
+          new VF.Tuplet(notes, { num_notes: 3, notes_occupied: 2, bracketed: true, ratioed: true })
         );
-        new Vex.Flow.Formatter().joinVoices([built.voice]).format([built.voice], barWidth - (column === 0 ? 72 : 39));
+        new VF.Formatter().joinVoices([built.voice]).format([built.voice], barWidth - (column === 0 ? 72 : 39));
         built.voice.draw(context, stave);
         tuplets.forEach(tuplet => tuplet.setContext(context).draw());
       } catch (error) {
