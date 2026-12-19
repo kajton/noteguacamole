@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#e8ecef">
+  <title>NoteGuacamole — Music workspace</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/tone@15.1.22/build/Tone.js"></script>
+  <script src="https://unpkg.com/vexflow@4.2.5/build/cjs/vexflow.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/midi-writer-js@3.1.1/browser/midiwriter.js"></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="NoteGuacamole home"><span class="brand-mark">n</span><span>NoteGuacamole</span></a>
+    <div class="transport" aria-label="Transport controls">
+      <button class="icon-button" id="stopButton" title="Stop" aria-label="Stop"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1"/></svg></button>
+      <button class="icon-button" id="playButton" title="Play" aria-label="Play"><svg viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></svg></button>
+      <button class="icon-button record-button" id="recordButton" title="Record" aria-label="Record"><span></span></button>
+      <button class="icon-button" id="pauseButton" title="Pause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM14 5h4v14h-4z"/></svg></button>
+      <button class="loop-button" id="loopButton" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3"/></svg><span>Loop</span></button>
+    </div>
+    <div class="top-settings">
+      <label class="setting bpm-setting"><span>BPM</span><input id="bpmRange" type="range" min="40" max="220" value="100"><input id="bpmInput" type="number" min="40" max="220" value="100" aria-label="Tempo in beats per minute"></label>
+      <label class="setting"><span>TIME</span><select id="meterSelect" aria-label="Time signature"><option value="4/4">4/4</option><option value="3/4">3/4</option><option value="6/8">6/8</option></select></label>
+      <label class="setting"><span>GRID</span><select id="gridSelect" aria-label="Quantization grid"><option value="quarter">1/4</option><option value="eighth" selected>1/8</option><option value="sixteenth">1/16</option><option value="thirtysecond">1/32</option><option value="triplet">Triplet</option></select></label>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <section class="side-section">
+        <div class="section-heading"><span>SESSION</span><span class="live-dot"></span></div>
+        <p class="session-name">Untitled session</p>
+        <p class="muted-copy" id="deviceStatus">Computer keyboard ready</p>
+      </section>
+      <section class="side-section tracks-section">
+        <div class="section-heading"><span>TRACKS</span><span id="trackCount" class="count-pill">1</span></div>
+        <div id="trackList" class="track-list"></div>
+        <button id="addTrackButton" class="soft-button add-track"><span>＋</span> Add voice</button>
+      </section>
+      <section class="side-section controls-section">
+        <div class="section-heading"><span>RECORDING</span></div>
+        <label class="toggle-row"><span><strong>Metronome</strong><small>Click on each beat</small></span><input id="metronomeToggle" type="checkbox" checked><i></i></label>
+        <label class="toggle-row"><span><strong>Count-in</strong><small>Prepare before recording</small></span><input id="countInToggle" type="checkbox" checked><i></i></label>
+        <div class="count-choice" id="countChoice"><button class="count-option active" data-bars="1">1 bar</button><button class="count-option" data-bars="2">2 bars</button></div>
+        <label class="toggle-row auto-row"><span><strong>Auto-quantize</strong><small>Snap notes on stop</small></span><input id="autoQuantizeToggle" type="checkbox"><i></i></label>
+        <button id="quantizeButton" class="soft-button full-button">Quantize now <span>↗</span></button>
+      </section>
+      <section class="side-section export-section">
+        <div class="section-heading"><span>EXPORT</span></div>
+        <button id="midiExportButton" class="export-button"><span class="export-icon">↓</span><span>MIDI file<small>.mid</small></span></button>
+        <button id="printButton" class="export-button"><span class="export-icon">▤</span><span>Print score<small>PDF / SVG</small></span></button>
+      </section>
+      <footer class="sidebar-footer">
+        <button class="midi-connect" id="midiConnectButton"><span class="connect-indicator"></span><span>Connect MIDI device</span><span class="arrow">↗</span></button>
+        <p>Keyboard: A W S E D F T G Y H U J K</p>
+      </footer>
+    </aside>
+
+    <section class="main-content">
+      <div class="page-heading">
+        <div><p class="eyebrow">YOUR MUSIC, IN MOTION</p><h1>Studio <span>session</span></h1></div>
+        <div class="session-meta"><span class="status-light" id="transportLight"></span><span id="transportStatus">Ready</span><span class="meta-divider"></span><span id="positionReadout">BAR 1 : 1</span></div>
+      </div>
+
+      <section class="panel timeline-panel" aria-label="Piano roll timeline">
+        <div class="panel-heading">
+          <div><span class="panel-kicker">ARRANGEMENT</span><h2>Timeline</h2></div>
+          <div class="panel-tools"><span class="keyboard-hint">Play notes with your keyboard</span><button id="clearButton" class="text-button">Clear all</button></div>
+        </div>
+        <div class="timeline-scroll"><div id="pianoRoll" class="piano-roll"></div></div>
+        <div class="roll-legend"><span><i class="legend-note"></i> Recorded notes</span><span id="durationReadout">0 notes · 0:00</span></div>
+      </section>
+
+      <section class="panel score-panel" aria-label="Live sheet music">
+        <div class="panel-heading score-heading">
+          <div><span class="panel-kicker">LIVE SHEET MUSIC</span><h2>Score</h2></div>
+          <div class="edit-tools"><span id="selectionLabel">Select a note to edit</span><button id="transposeDownButton" class="edit-button" title="Transpose down" aria-label="Transpose down">−</button><button id="transposeUpButton" class="edit-button" title="Transpose up" aria-label="Transpose up">＋</button><button id="deleteNoteButton" class="edit-button delete-button" title="Delete selected note" aria-label="Delete selected note">×</button></div>
+        </div>
+        <div class="score-scroll"><div id="scoreCanvas" class="score-canvas"><div class="empty-score"><span>𝄞</span><p>Your score will appear here</p><small>Record a performance or play notes on your keyboard</small></div></div></div>
+        <div class="score-footer"><span>Treble clef · Concert pitch</span><span>Click a note to select</span></div>
+      </section>
+      <div class="bottom-note"><span>Made for the moments between inspiration and the first note.</span><span>NoteGuacamole <b>·</b> 01</span></div>
+    </section>
+  </main>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
