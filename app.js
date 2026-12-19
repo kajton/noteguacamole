@@ -241,6 +241,7 @@ function syncTransport() {
 
 function startTransport() {
   ensureAudio().then(() => {
+    state.audioReady = true;
     if (Tone.Transport.state === "started") return;
     if (Tone.Transport.state === "paused") {
       Tone.Transport.start();
@@ -262,7 +263,8 @@ function beginRecording() {
 }
 
 function record() {
-  ensureAudio().then(() => {
+  Promise.all([midi.connect(), ensureAudio()]).then(() => {
+    state.audioReady = true;
     if (Tone.Transport.state === "started") {
       beginRecording();
       notify(`Recording ${activeTrack().name} over the current session`);
@@ -285,7 +287,7 @@ function noteTime(timestamp) {
   return Math.max(0, Tone.Transport.seconds + (timestamp - performance.now()) / 1000);
 }
 
-function handleNote({ note, velocity, isOn, timeStamp }) {
+function handleNote({ note, velocity, isOn, timeStamp, source = "midi", deviceId = "midi-device", channel = 0 }) {
   if (!state.audioReady) {
     ensureAudio().then(() => { state.audioReady = true; }).catch(error => notify(error.message, true));
   }
@@ -293,7 +295,7 @@ function handleNote({ note, velocity, isOn, timeStamp }) {
   else state.synth && state.synth.triggerRelease(midiToFrequency(note), Tone.now());
   if (!state.recording) return;
   const time = noteTime(timeStamp);
-  const key = String(note);
+  const key = `${source}:${deviceId}:${channel}:${note}`;
   if (isOn) {
     state.pendingNotes.set(key, { note, start: time, velocity, trackId: state.activeTrackId });
     const captured = state.pendingNotes.get(key);
@@ -465,14 +467,21 @@ function bindEvents() {
     renderAll();
   });
   $("#midiConnectButton").addEventListener("click", async () => {
-    const success = await midi.connect();
-    if (success) notify("MIDI device scan complete");
+    try {
+      const results = await Promise.all([midi.connect(), ensureAudio()]);
+      state.audioReady = true;
+      if (results[0]) notify("MIDI keyboard scan complete");
+    } catch (error) {
+      notify(`Could not prepare MIDI input: ${error.message}`, true);
+    }
   });
 }
 
 const midi = new MidiInput(handleNote, (message, connected = false) => {
   elements.deviceStatus.textContent = message;
-  $(".connect-indicator").classList.toggle("connected", connected);
+  $("#midiStatusIndicator").classList.toggle("connected", connected);
+  $("#midiButtonIndicator").classList.toggle("connected", connected);
+  $("#midiConnectLabel").textContent = connected ? "MIDI keyboard connected" : "Connect USB piano";
 });
 
 function init() {

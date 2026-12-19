@@ -80,10 +80,16 @@ input[type=range] { width: 80px; height: 3px; accent-color: #292d30; cursor: poi
 .export-button > span:last-child { font-size: 10px; font-weight: 500; }
 .export-button small { display: block; margin-top: 3px; color: var(--muted); font-size: 9px; font-weight: 400; }
 .sidebar-footer { margin-top: auto; }
-.midi-connect { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid #dce1e5; background: transparent; font-size: 9px; text-align: left; }
+.midi-section { padding: 11px; border-radius: 13px; background: var(--card); box-shadow: var(--shadow-small); }
+.midi-section .section-heading { margin-bottom: 9px; }
+.midi-section .session-subheading { margin-top: 16px; }
+.midi-device-status { margin: 0; color: #777f87; font-size: 10px; line-height: 1.5; }
+.midi-help { margin: 0; color: #a1a7ad; font-size: 8px; }
+.midi-connect { display: flex; align-items: center; gap: 8px; width: 100%; margin: 9px 0 8px; padding: 10px; border: 0; border-radius: 10px; background: var(--card); box-shadow: var(--shadow-small); font-size: 10px; font-weight: 500; text-align: left; }
 .connect-indicator { width: 7px; height: 7px; border-radius: 50%; background: #abb1b8; }
 .connect-indicator.connected { background: #333; }
 .midi-connect .arrow { margin-left: auto; color: #9198a0; }
+.midi-connect:hover { transform: translateY(-1px); }
 .sidebar-footer p { margin: 5px 0 0; color: #a1a7ad; font-size: 8px; white-space: nowrap; }
 .main-content { width: 100%; max-width: 1420px; margin: 0 auto; padding: 35px clamp(22px, 4vw, 58px) 20px; }
 .page-heading { display: flex; align-items: end; justify-content: space-between; margin: 0 0 25px; }

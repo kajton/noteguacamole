@@ -33,10 +33,14 @@
 
   <main class="workspace">
     <aside class="sidebar">
-      <section class="side-section">
-        <div class="section-heading"><span>SESSION</span><span class="live-dot"></span></div>
+      <section class="side-section midi-section">
+        <div class="section-heading"><span>MIDI KEYBOARD</span><span class="connect-indicator" id="midiStatusIndicator"></span></div>
+        <p class="midi-device-status" id="deviceStatus" aria-live="polite">Connect your USB piano to enter notes</p>
+        <button class="midi-connect" id="midiConnectButton"><span class="connect-indicator" id="midiButtonIndicator"></span><span id="midiConnectLabel">Connect USB piano</span><span class="arrow">↗</span></button>
+        <p class="midi-help">USB MIDI · Chrome / Edge · localhost or HTTPS</p>
+        <div class="section-heading session-subheading"><span>SESSION</span><span class="live-dot"></span></div>
         <p class="session-name">Untitled session</p>
-        <p class="muted-copy" id="deviceStatus">Computer keyboard ready</p>
+        <p class="muted-copy">Press Record to capture incoming MIDI notes</p>
       </section>
       <section class="side-section tracks-section">
         <div class="section-heading"><span>TRACKS</span><span id="trackCount" class="count-pill">1</span></div>
@@ -57,8 +61,7 @@
         <button id="printButton" class="export-button"><span class="export-icon">▤</span><span>Print score<small>PDF / SVG</small></span></button>
       </section>
       <footer class="sidebar-footer">
-        <button class="midi-connect" id="midiConnectButton"><span class="connect-indicator"></span><span>Connect MIDI device</span><span class="arrow">↗</span></button>
-        <p>Keyboard: A W S E D F T G Y H U J K</p>
+        <p>PC keyboard fallback: A W S E D F T G Y H U J K</p>
       </footer>
     </aside>
 

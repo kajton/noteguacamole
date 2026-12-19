@@ -13,6 +13,8 @@ export class MidiInput {
     this.onNote = onNote;
     this.onStatus = onStatus;
     this.access = null;
+    this.connection = null;
+    this.boundInputs = new Map();
     this.activeKeys = new Set();
     this.keyboardEnabled = false;
     this.handleKeyDown = this.handleKeyDown.bind(this);
@@ -30,40 +32,77 @@ export class MidiInput {
     window.addEventListener("keydown", this.handleKeyDown);
     window.addEventListener("keyup", this.handleKeyUp);
     window.addEventListener("blur", () => {
-      for (const key of this.activeKeys) this.emit(this.keyMap.get(key), 0, false, performance.now());
+      for (const key of this.activeKeys) {
+        this.emit(this.keyMap.get(key), 0, false, performance.now(), "keyboard", "computer-keyboard");
+      }
       this.activeKeys.clear();
     });
   }
 
   async connect() {
-    if (!navigator.requestMIDIAccess) {
-      this.onStatus("Web MIDI unavailable — use the computer keyboard");
+    if (!window.isSecureContext) {
+      this.onStatus("Web MIDI needs HTTPS or localhost. Open the app at http://localhost.", false);
       return false;
     }
+    if (!navigator.requestMIDIAccess) {
+      this.onStatus("Web MIDI is unavailable in this browser. Try Chrome or Edge.", false);
+      return false;
+    }
+    if (this.access) {
+      this.bindInputs();
+      return true;
+    }
+    if (this.connection) return this.connection;
+
+    this.connection = this.requestAccess();
+    try {
+      return await this.connection;
+    } finally {
+      this.connection = null;
+    }
+  }
+
+  async requestAccess() {
     try {
       this.access = await navigator.requestMIDIAccess();
       this.access.onstatechange = () => this.bindInputs();
       this.bindInputs();
       return true;
     } catch (error) {
-      this.onStatus(`MIDI access denied: ${error.message}`);
+      this.onStatus(`MIDI permission was not granted: ${error.message}`, false);
       return false;
     }
   }
 
   bindInputs() {
     if (!this.access) return;
-    const inputs = [...this.access.inputs.values()];
-    inputs.forEach(input => { input.onmidimessage = event => this.handleMidiMessage(event); });
-    const connected = inputs.map(input => input.name).filter(Boolean);
-    this.onStatus(connected.length ? `Connected: ${connected.join(", ")}` : "No MIDI device — computer keyboard ready", connected.length > 0);
+    const inputs = [...this.access.inputs.values()].filter(input => input.state !== "disconnected");
+    const currentInputs = new Map(inputs.map(input => [input.id, input]));
+    for (const [id, input] of this.boundInputs) {
+      if (!currentInputs.has(id) || currentInputs.get(id) !== input) input.onmidimessage = null;
+    }
+    this.boundInputs.clear();
+    inputs.forEach(input => {
+      input.onmidimessage = event => this.handleMidiMessage(event, input.id);
+      this.boundInputs.set(input.id, input);
+    });
+    const names = inputs.map(input => input.name || input.manufacturer || "MIDI keyboard");
+    this.onStatus(
+      names.length ? `Ready: ${names.join(", ")}` : "No MIDI keyboard found. Connect it by USB, then retry.",
+      names.length > 0
+    );
   }
 
-  handleMidiMessage(event) {
+  handleMidiMessage(event, deviceId = "midi-device") {
     const [status, note, velocity] = event.data;
     const command = status & 0xf0;
-    if (command === 0x90 && velocity > 0) this.emit(note, velocity, true, event.timeStamp);
-    else if (command === 0x80 || (command === 0x90 && velocity === 0)) this.emit(note, 0, false, event.timeStamp);
+    const channel = status & 0x0f;
+    const timeStamp = Number.isFinite(event.timeStamp) ? event.timeStamp : performance.now();
+    if (command === 0x90 && velocity > 0) {
+      this.emit(note, velocity, true, timeStamp, "midi", deviceId, channel);
+    } else if (command === 0x80 || (command === 0x90 && velocity === 0)) {
+      this.emit(note, 0, false, timeStamp, "midi", deviceId, channel);
+    }
   }
 
   handleKeyDown(event) {
@@ -73,17 +112,17 @@ export class MidiInput {
     event.preventDefault();
     if (this.activeKeys.has(key)) return;
     this.activeKeys.add(key);
-    this.emit(this.keyMap.get(key), 96, true, event.timeStamp);
+    this.emit(this.keyMap.get(key), 96, true, event.timeStamp, "keyboard", "computer-keyboard");
   }
 
   handleKeyUp(event) {
     const key = event.key.toLowerCase();
     if (!this.activeKeys.has(key)) return;
     this.activeKeys.delete(key);
-    this.emit(this.keyMap.get(key), 0, false, event.timeStamp);
+    this.emit(this.keyMap.get(key), 0, false, event.timeStamp, "keyboard", "computer-keyboard");
   }
 
-  emit(note, velocity, isOn, timeStamp) {
-    this.onNote({ note, velocity, isOn, timeStamp });
+  emit(note, velocity, isOn, timeStamp, source, deviceId, channel = 0) {
+    this.onNote({ note, velocity, isOn, timeStamp, source, deviceId, channel });
   }
 }
