@@ -15,7 +15,8 @@ const state = {
   activeTrackId: "track-1", selectedNoteId: null, bpm: 100, meter: "4/4", grid: "eighth",
   recording: false, countInBars: 1, countInEnabled: true, metronome: true, autoQuantize: false,
   loop: false, pendingNotes: new Map(), audioReady: false, raf: 0, toastTimer: 0,
-  synth: null, metronomeSynth: null, scheduledIds: [], metronomeId: null, measureSeconds: 2.4, lastRollUpdate: 0
+  synth: null, metronomeSynth: null, scheduledIds: [], metronomeId: null, measureSeconds: 2.4,
+  songOffset: 0, countInPending: false, lastRollUpdate: 0
 };
 
 function activeTrack() {
@@ -52,17 +53,36 @@ function updateTransportStatus(status) {
 function renderTracks() {
   elements.trackList.replaceChildren();
   for (const track of state.tracks) {
-    const button = document.createElement("button");
-    button.className = `track-item${track.id === state.activeTrackId ? " active" : ""}`;
-    button.type = "button";
-    button.innerHTML = `<span class="track-indicator"></span><span class="track-name"></span><span class="track-mute">${track.notes.length}</span>`;
-    button.querySelector(".track-name").textContent = track.name;
-    button.addEventListener("click", () => {
+    const row = document.createElement("div");
+    row.className = "track-row";
+    const selectButton = document.createElement("button");
+    selectButton.className = `track-item${track.id === state.activeTrackId ? " active" : ""}`;
+    selectButton.type = "button";
+    selectButton.innerHTML = `<span class="track-indicator"></span><span class="track-name"></span><span class="track-mute">${track.notes.length}</span>`;
+    selectButton.querySelector(".track-name").textContent = track.name;
+    selectButton.addEventListener("click", () => {
       state.activeTrackId = track.id;
       renderTracks();
       renderAll();
     });
-    elements.trackList.append(button);
+    const renameButton = document.createElement("button");
+    renameButton.className = "track-rename";
+    renameButton.type = "button";
+    renameButton.title = `Rename ${track.name}`;
+    renameButton.setAttribute("aria-label", `Rename ${track.name}`);
+    renameButton.textContent = "✎";
+    renameButton.addEventListener("click", () => {
+      const name = window.prompt("Name this staff", track.name);
+      if (name === null) return;
+      if (!name.trim()) {
+        notify("Staff name cannot be empty.", true);
+        return;
+      }
+      track.name = name.trim();
+      renderAll();
+    });
+    row.append(selectButton, renameButton);
+    elements.trackList.append(row);
   }
   elements.trackCount.textContent = state.tracks.length;
 }
@@ -175,11 +195,19 @@ function setTempo(value) {
 function ensureAudio() {
   if (!window.Tone) throw new Error("Tone.js could not be loaded. Check your internet connection.");
   if (!state.synth) {
-    state.synth = new Tone.PolySynth(Tone.Synth, { oscillator: { type: "sine" }, envelope: { attack: 0.008, decay: 0.1, sustain: 0.2, release: 0.5 } }).toDestination();
+    state.synth = new Tone.Sampler({
+      urls: {
+        C2: "C2.mp3", C3: "C3.mp3", C4: "C4.mp3",
+        C5: "C5.mp3", C6: "C6.mp3", C7: "C7.mp3"
+      },
+      baseUrl: "https://tonejs.github.io/audio/salamander/",
+      release: 1.2
+    }).toDestination();
+    state.synth.volume.value = -5;
     state.metronomeSynth = new Tone.MembraneSynth({ pitchDecay: 0.01, octaves: 3, envelope: { attack: 0.001, decay: 0.08, sustain: 0 } }).toDestination();
     state.metronomeSynth.volume.value = -12;
   }
-  return Tone.start();
+  return Promise.all([Tone.start(), Tone.loaded()]);
 }
 
 function startMetronome() {
@@ -192,7 +220,7 @@ function startMetronome() {
   }, beat);
 }
 
-function scheduleSong() {
+function scheduleSong(offset = state.songOffset, rescheduleCountIn = true) {
   Tone.Transport.cancel(0);
   state.scheduledIds = [];
   state.metronomeId = null;
@@ -200,8 +228,8 @@ function scheduleSong() {
   startMetronome();
   const end = Math.max(state.measureSeconds, ...allNotes().map(note => note.start + note.duration), 0);
   Tone.Transport.loop = state.loop;
-  Tone.Transport.loopStart = 0;
-  Tone.Transport.loopEnd = Math.ceil(end / state.measureSeconds) * state.measureSeconds;
+  Tone.Transport.loopStart = offset;
+  Tone.Transport.loopEnd = offset + Math.ceil(end / state.measureSeconds) * state.measureSeconds;
   for (const note of allNotes()) {
     const track = state.tracks.find(item => item.id === note.trackId);
     if (track && track.muted) continue;
@@ -212,14 +240,17 @@ function scheduleSong() {
         renderPianoRoll();
         renderNotation(elements.scoreCanvas, state.tracks, { bpm: state.bpm, meter: state.meter }, note.id, selectNote);
       }, Math.max(0, (time - Tone.now()) * 1000));
-    }, Math.max(0, note.start));
-    const endId = Tone.Transport.schedule(time => state.synth.triggerRelease(midiToFrequency(note.note), time), Math.max(0, note.start + note.duration));
+    }, offset + Math.max(0, note.start));
+    const endId = Tone.Transport.schedule(time => state.synth.triggerRelease(midiToFrequency(note.note), time), offset + Math.max(0, note.start + note.duration));
     state.scheduledIds.push(startId, endId);
+  }
+  if (state.countInPending && rescheduleCountIn) {
+    Tone.Transport.scheduleOnce(beginRecording, offset);
   }
 }
 
 function syncTransport() {
-  const position = Math.max(0, Tone.Transport.seconds);
+  const position = Math.max(0, Tone.Transport.seconds - state.songOffset);
   const beatLength = 60 / state.bpm * (state.meter.endsWith("/8") ? 0.5 : 1);
   const bar = Math.floor(position / state.measureSeconds) + 1;
   const beat = Math.floor((position % state.measureSeconds) / beatLength) + 1;
@@ -245,10 +276,12 @@ function startTransport() {
     if (Tone.Transport.state === "started") return;
     if (Tone.Transport.state === "paused") {
       Tone.Transport.start();
-      updateTransportStatus(state.recording ? "Recording" : "Playing");
+      updateTransportStatus(state.countInPending ? "Count-in" : state.recording ? "Recording" : "Playing");
       state.raf = requestAnimationFrame(syncTransport);
       return;
     }
+    state.songOffset = 0;
+    state.countInPending = false;
     scheduleSong();
     Tone.Transport.start();
     updateTransportStatus(state.recording ? "Recording" : "Playing");
@@ -256,17 +289,24 @@ function startTransport() {
   }).catch(error => notify(error.message, true));
 }
 
-function beginRecording() {
+function beginRecording(audioTime = Tone.context.currentTime) {
+  state.recordingOriginPerformance = performance.now() + (audioTime - Tone.context.currentTime) * 1000;
+  state.recordingStartSongTime = state.countInPending
+    ? 0
+    : Math.max(0, Tone.Transport.seconds - state.songOffset);
+  state.countInPending = false;
   state.recording = true;
   updateTransportStatus("Recording");
   $("#recordButton").classList.add("is-recording");
 }
 
 function record() {
+  updateTransportStatus("Connecting MIDI / loading piano");
   Promise.all([midi.connect(), ensureAudio()]).then(() => {
     state.audioReady = true;
     if (Tone.Transport.state === "started") {
-      beginRecording();
+      if (state.countInPending) return;
+      beginRecording(Tone.context.currentTime);
       notify(`Recording ${activeTrack().name} over the current session`);
       return;
     }
@@ -274,8 +314,10 @@ function record() {
     state.pendingNotes.clear();
     Tone.Transport.stop();
     Tone.Transport.position = 0;
-    scheduleSong();
     const countInSeconds = state.countInEnabled ? state.countInBars * state.measureSeconds : 0;
+    state.songOffset = countInSeconds;
+    state.countInPending = countInSeconds > 0;
+    scheduleSong(countInSeconds, false);
     Tone.Transport.scheduleOnce(beginRecording, countInSeconds);
     Tone.Transport.start();
     updateTransportStatus(countInSeconds ? `Count-in · ${state.countInBars} bar${state.countInBars > 1 ? "s" : ""}` : "Recording");
@@ -284,7 +326,7 @@ function record() {
 }
 
 function noteTime(timestamp) {
-  return Math.max(0, Tone.Transport.seconds + (timestamp - performance.now()) / 1000);
+  return Math.max(0, state.recordingStartSongTime + (timestamp - state.recordingOriginPerformance) / 1000);
 }
 
 function handleNote({ note, velocity, isOn, timeStamp, source = "midi", deviceId = "midi-device", channel = 0 }) {
@@ -323,7 +365,7 @@ function handleNote({ note, velocity, isOn, timeStamp, source = "midi", deviceId
 function finishRecording() {
   state.recording = false;
   for (const pending of state.pendingNotes.values()) {
-    const end = Math.max(pending.start + 0.08, Tone.Transport.seconds);
+    const end = Math.max(pending.start + 0.08, Tone.Transport.seconds - state.songOffset);
     const track = state.tracks.find(item => item.id === pending.trackId);
     if (!track) continue;
     track.notes.push({
@@ -349,6 +391,8 @@ function stop() {
     Tone.Transport.stop();
     Tone.Transport.position = 0;
   }
+  state.songOffset = 0;
+  state.countInPending = false;
   cancelAnimationFrame(state.raf);
   state.raf = 0;
   state.selectedNoteId = null;
@@ -421,6 +465,153 @@ function exportMidi() {
   }
 }
 
+function escapeXml(value) {
+  return String(value).replace(/[<>&'"]/g, character => ({
+    "<": "&lt;",
+    ">": "&gt;",
+    "&": "&amp;",
+    "'": "&apos;",
+    "\"": "&quot;"
+  })[character]);
+}
+
+function musicXmlPitch(note) {
+  const pitchNames = [
+    ["C", 0], ["C", 1], ["D", 0], ["E", -1], ["E", 0], ["F", 0],
+    ["F", 1], ["G", 0], ["A", -1], ["A", 0], ["B", -1], ["B", 0]
+  ];
+  const [step, alter] = pitchNames[note % 12];
+  const octave = Math.floor(note / 12) - 1;
+  return `<pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ""}<octave>${octave}</octave></pitch>`;
+}
+
+function musicXmlType(durationBeats) {
+  const values = [
+    [4, "whole"], [2, "half"], [1, "quarter"], [0.5, "eighth"],
+    [0.25, "16th"], [0.125, "32nd"], [0.0625, "64th"]
+  ];
+  for (const [beats, type] of values) {
+    if (Math.abs(durationBeats - beats) < 0.015) return `<type>${type}</type>`;
+    if (Math.abs(durationBeats - beats * 1.5) < 0.015) return `<type>${type}</type><dot/>`;
+    if (Math.abs(durationBeats - beats * 2 / 3) < 0.015) {
+      return `<type>${type}</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes><normal-type>${type}</normal-type></time-modification>`;
+    }
+  }
+  const closest = values.reduce((best, value) =>
+    Math.abs(value[0] - durationBeats) < Math.abs(best[0] - durationBeats) ? value : best
+  );
+  return `<type>${closest[1]}</type>`;
+}
+
+function noteMusicXml(pitch, durationTicks, voice, tieStart, tieStop, chord = false) {
+  const ties = `${tieStop ? '<tie type="stop"/>' : ""}${tieStart ? '<tie type="start"/>' : ""}`;
+  const notations = tieStop || tieStart
+    ? `<notations>${tieStop ? '<tied type="stop"/>' : ""}${tieStart ? '<tied type="start"/>' : ""}</notations>`
+    : "";
+  return `<note>${chord ? "<chord/>" : ""}${musicXmlPitch(pitch)}<duration>${durationTicks}</duration>${ties}<voice>${voice}</voice>${musicXmlType(durationTicks / 480)}${notations}</note>`;
+}
+
+function buildMusicXml() {
+  const divisions = 480;
+  const [numerator, denominator] = state.meter.split("/").map(Number);
+  const measureBeats = numerator * 4 / denominator;
+  const measureTicks = Math.round(measureBeats * divisions);
+  const notesByTrack = state.tracks.map(track => track.notes.map(note => ({
+    ...note,
+    startBeats: note.start / (60 / state.bpm),
+    endBeats: (note.start + note.duration) / (60 / state.bpm)
+  })));
+  const measureCount = Math.max(1, ...notesByTrack.map(notes =>
+    Math.ceil((notes.reduce((end, note) => Math.max(end, note.endBeats), 0) + 0.001) / measureBeats)
+  ));
+  const parts = state.tracks.map((track, trackIndex) => {
+    let measures = "";
+    for (let measureIndex = 0; measureIndex < measureCount; measureIndex++) {
+      const measureStart = measureIndex * measureBeats;
+      const measureEnd = measureStart + measureBeats;
+      const grouped = new Map();
+      for (const note of notesByTrack[trackIndex]) {
+        if (note.startBeats >= measureEnd || note.endBeats <= measureStart) continue;
+        const startBeats = Math.max(0, note.startBeats - measureStart);
+        const durationBeats = Math.min(note.endBeats, measureEnd) - Math.max(note.startBeats, measureStart);
+        const key = `${startBeats.toFixed(6)}:${durationBeats.toFixed(6)}`;
+        if (!grouped.has(key)) {
+          grouped.set(key, {
+            startTicks: Math.round(startBeats * divisions),
+            durationTicks: Math.max(1, Math.round(durationBeats * divisions)),
+            pitches: [],
+            tieStart: note.endBeats > measureEnd + 0.00001,
+            tieStop: note.startBeats < measureStart - 0.00001
+          });
+        }
+        grouped.get(key).pitches.push(note.note);
+      }
+
+      const events = [...grouped.values()].sort((a, b) => a.startTicks - b.startTicks);
+      const voices = [];
+      const voiceEnds = [];
+      for (const event of events) {
+        let voiceIndex = voiceEnds.findIndex(end => end <= event.startTicks);
+        if (voiceIndex === -1) {
+          voiceIndex = voices.length;
+          voices.push([]);
+          voiceEnds.push(0);
+        }
+        voices[voiceIndex].push(event);
+        voiceEnds[voiceIndex] = event.startTicks + event.durationTicks;
+      }
+
+      let content = measureIndex === 0
+        ? `<attributes><divisions>${divisions}</divisions><key><fifths>0</fifths></key><time><beats>${numerator}</beats><beat-type>${denominator}</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>`
+        : "";
+      if (measureIndex === 0 && trackIndex === 0) {
+        content += `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${state.bpm}</per-minute></metronome></direction-type><sound tempo="${state.bpm}"/></direction>`;
+      }
+      for (let voiceIndex = 0; voiceIndex < voices.length; voiceIndex++) {
+        if (voiceIndex > 0) content += `<backup><duration>${measureTicks}</duration></backup>`;
+        let cursor = 0;
+        for (const event of voices[voiceIndex]) {
+          if (event.startTicks > cursor) {
+            content += `<forward><duration>${event.startTicks - cursor}</duration></forward>`;
+          }
+          event.pitches.forEach((pitch, pitchIndex) => {
+            content += noteMusicXml(pitch, event.durationTicks, voiceIndex + 1, event.tieStart, event.tieStop, pitchIndex > 0);
+          });
+          cursor = event.startTicks + event.durationTicks;
+        }
+        if (cursor < measureTicks) content += `<forward><duration>${measureTicks - cursor}</duration></forward>`;
+      }
+      if (voices.length === 0) content += `<forward><duration>${measureTicks}</duration></forward>`;
+      measures += `<measure number="${measureIndex + 1}">${content}</measure>`;
+    }
+    return `<part id="P${trackIndex + 1}">${measures}</part>`;
+  }).join("");
+  const partList = state.tracks.map((track, index) =>
+    `<score-part id="P${index + 1}"><part-name>${escapeXml(track.name)}</part-name></score-part>`
+  ).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="no"?><score-partwise version="4.0"><work><work-title>NoteGuacamole session</work-title></work><identification><encoding><software>NoteGuacamole</software></encoding></identification><part-list>${partList}</part-list>${parts}</score-partwise>`;
+}
+
+function exportMusicXml() {
+  if (!allNotes().length) {
+    notify("Record at least one note before exporting.", true);
+    return;
+  }
+  try {
+    const blob = new Blob([buildMusicXml()], { type: "application/vnd.recordare.musicxml+xml;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "noteguacamole-score.musicxml";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    notify("MusicXML score exported for MuseScore Studio");
+  } catch (error) {
+    console.error(error);
+    notify(`MusicXML export failed: ${error.message}`, true);
+  }
+}
+
 function bindEvents() {
   elements.bpmRange.addEventListener("input", event => setTempo(event.target.value));
   elements.bpmInput.addEventListener("change", event => setTempo(event.target.value));
@@ -455,6 +646,7 @@ function bindEvents() {
   $("#autoQuantizeToggle").addEventListener("change", event => { state.autoQuantize = event.target.checked; });
   $("#quantizeButton").addEventListener("click", quantizeActiveTrack);
   $("#midiExportButton").addEventListener("click", exportMidi);
+  $("#musicXmlExportButton").addEventListener("click", exportMusicXml);
   $("#printButton").addEventListener("click", () => window.print());
   $("#transposeDownButton").addEventListener("click", () => editSelected(-1));
   $("#transposeUpButton").addEventListener("click", () => editSelected(1));

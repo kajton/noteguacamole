@@ -49,12 +49,15 @@ input[type=range] { width: 80px; height: 3px; accent-color: #292d30; cursor: poi
 .muted-copy { margin: 0; overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
 .count-pill { padding: 3px 7px; border-radius: 8px; background: #e5e9ec; color: #60676e; font-size: 10px; letter-spacing: 0; }
 .track-list { display: grid; gap: 8px; }
-.track-item { display: flex; align-items: center; gap: 9px; min-height: 43px; padding: 0 10px; border: 0; border-radius: 12px; background: transparent; color: #70777f; text-align: left; }
+.track-row { display: flex; align-items: center; gap: 5px; }
+.track-item { display: flex; flex: 1; min-width: 0; align-items: center; gap: 9px; min-height: 43px; padding: 0 10px; border: 0; border-radius: 12px; background: transparent; color: #70777f; text-align: left; }
 .track-item.active { background: var(--card); color: var(--ink); box-shadow: var(--shadow-small); }
 .track-indicator { width: 8px; height: 8px; border: 1.5px solid #aeb4bb; border-radius: 3px; }
 .track-item.active .track-indicator { border-color: #222629; background: #222629; }
 .track-name { flex: 1; font-size: 11px; font-weight: 500; }
 .track-mute { color: #a4aab0; font-size: 10px; }
+.track-rename { width: 30px; height: 30px; border: 0; border-radius: 9px; background: var(--card); box-shadow: var(--shadow-small); color: #858c93; font-size: 13px; }
+.track-rename:hover { color: var(--ink); box-shadow: var(--shadow-inset); }
 .soft-button { border: 0; border-radius: 11px; background: var(--card); box-shadow: var(--shadow-small); color: #4b5259; transition: transform .15s; }
 .add-track { width: 100%; margin-top: 9px; padding: 11px; font-size: 10px; font-weight: 500; }
 .add-track span { margin-right: 5px; font-size: 14px; }

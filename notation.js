@@ -113,61 +113,71 @@ export function renderNotation(container, tracks, settings, selectedId, onSelect
 
   const bars = Math.max(1, ...tracks.map(track => splitIntoMeasures(track.notes, bpm, meter).length));
   const barWidth = 250;
-  const width = Math.max(660, bars * barWidth + 32);
-  const height = 172 + Math.max(0, Math.ceil(bars / 3) - 1) * 145;
+  const barsPerSystem = 3;
+  const systemsPerTrack = Math.ceil(bars / barsPerSystem);
+  const trackHeight = systemsPerTrack * 145 + 22;
+  const width = Math.max(660, Math.min(bars, barsPerSystem) * barWidth + 32);
+  const height = Math.max(185, 35 + tracks.length * trackHeight);
   container.replaceChildren();
   const renderer = new VF.Renderer(container, VF.Renderer.Backends.SVG);
   renderer.resize(width, height);
   const context = renderer.getContext();
   context.setFont("Inter", 10, "400");
 
-  for (let barIndex = 0; barIndex < bars; barIndex++) {
-    const row = Math.floor(barIndex / 3);
-    const column = barIndex % 3;
-    const x = 14 + column * barWidth;
-    const y = 28 + row * 145;
-    const stave = new VF.Stave(x, y, barWidth - 13);
-    if (column === 0) stave.addClef("treble").addTimeSignature(meter);
-    if (barIndex > 0) stave.setBegBarType(VF.Barline.type.SINGLE);
-    stave.setContext(context).draw();
-    context.save();
-    context.setFont("Inter", 9, "400");
-    context.fillText(String(barIndex + 1).padStart(2, "0"), x + 7, y - 10);
-    context.restore();
+  tracks.forEach((track, trackIndex) => {
+    const measures = splitIntoMeasures(track.notes, bpm, meter);
+    for (let system = 0; system < systemsPerTrack; system++) {
+      for (let column = 0; column < barsPerSystem; column++) {
+        const barIndex = system * barsPerSystem + column;
+        if (barIndex >= bars) break;
+        const x = 14 + column * barWidth;
+        const y = 42 + trackIndex * trackHeight + system * 145;
+        const stave = new VF.Stave(x, y, barWidth - 13);
+        if (column === 0) {
+          stave.addClef("treble").addTimeSignature(meter);
+          context.save();
+          context.setFont("Inter", 10, "500");
+          context.fillText(track.name, x + 4, y - 17);
+          context.restore();
+        }
+        if (barIndex > 0) stave.setBegBarType(VF.Barline.type.SINGLE);
+        stave.setContext(context).draw();
+        context.save();
+        context.setFont("Inter", 9, "400");
+        context.fillText(String(barIndex + 1).padStart(2, "0"), x + barWidth - 30, y - 17);
+        context.restore();
 
-    for (const track of tracks) {
-      const measures = splitIntoMeasures(track.notes, bpm, meter);
-      const measureNotes = measures[barIndex] || [];
-      const built = createTrackVoice(measureNotes, measureSeconds, bpm, numerator, denominator);
-      try {
-        const tuplets = built.tuplets.map(notes =>
-          new VF.Tuplet(notes, { num_notes: 3, notes_occupied: 2, bracketed: true, ratioed: true })
-        );
-        new VF.Formatter().joinVoices([built.voice]).format([built.voice], barWidth - (column === 0 ? 72 : 39));
-        built.voice.draw(context, stave);
-        tuplets.forEach(tuplet => tuplet.setContext(context).draw());
-      } catch (error) {
-        console.error("Could not render a measure:", error);
-      }
+        const built = createTrackVoice(measures[barIndex] || [], measureSeconds, bpm, numerator, denominator);
+        try {
+          const tuplets = built.tuplets.map(notes =>
+            new VF.Tuplet(notes, { num_notes: 3, notes_occupied: 2, bracketed: true, ratioed: true })
+          );
+          new VF.Formatter().joinVoices([built.voice]).format([built.voice], barWidth - (column === 0 ? 72 : 39));
+          built.voice.draw(context, stave);
+          tuplets.forEach(tuplet => tuplet.setContext(context).draw());
+        } catch (error) {
+          console.error("Could not render a measure:", error);
+        }
 
-      built.noteEvents.forEach(({ tickable, event }) => {
-        const source = track.notes.find(note =>
-          event.pitches.includes(note.note) &&
-          Math.abs(note.start - (barIndex * measureSeconds + event.startInMeasure)) < 0.01
-        );
-        if (!source) return;
-        const group = tickable.getSVGElement && tickable.getSVGElement();
-        if (!group) return;
-        group.dataset.noteId = source.id;
-        group.style.cursor = "pointer";
-        if (source.id === selectedId) group.classList.add("selected");
-        group.addEventListener("click", event => {
-          event.stopPropagation();
-          onSelect(source.id);
+        built.noteEvents.forEach(({ tickable, event }) => {
+          const source = track.notes.find(note =>
+            event.pitches.includes(note.note) &&
+            Math.abs(note.start - (barIndex * measureSeconds + event.startInMeasure)) < 0.01
+          );
+          if (!source) return;
+          const group = tickable.getSVGElement && tickable.getSVGElement();
+          if (!group) return;
+          group.dataset.noteId = source.id;
+          group.style.cursor = "pointer";
+          if (source.id === selectedId) group.classList.add("selected");
+          group.addEventListener("click", event => {
+            event.stopPropagation();
+            onSelect(source.id);
+          });
         });
-      });
+      }
     }
-  }
+  });
 }
 
 export function findNotationBarCount(tracks, bpm, meter) {
